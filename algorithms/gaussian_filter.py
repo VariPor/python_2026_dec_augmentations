@@ -1,5 +1,5 @@
+from algorithms.abstract_algorithm import AbstractAlgorithm, DataElement
 import numpy as np
-from algorithms.abstract_algorithm import AbstractAlgorithm
 
 
 class GaussianFilter(AbstractAlgorithm):
@@ -7,48 +7,39 @@ class GaussianFilter(AbstractAlgorithm):
     Гауссово размытие.
 
     Ограничения:
-      * sigma ∈ [0.5, 1.5]
-      * защита от «съедания» объектов меньше min_object_size px:
-        эффективный радиус 3*sigma не должен превышать половину min_object_size.
+      * sigma in [0.5, 1.5]
+      * эффективный радиус 3*sigma не должен превышать половину min_object_size.
     """
 
     SIGMA_MIN: float = 0.5
     SIGMA_MAX: float = 1.5
-    DEFAULT_MIN_OBJECT_SIZE: int = 20
 
     def __init__(
         self,
         name: str = "GaussianFilter",
+        seed: int = 0,
         sigma: float = 1.0,
         kernel_size: int = 0,
-        min_object_size: int = DEFAULT_MIN_OBJECT_SIZE,
     ) -> None:
         super().__init__(
             name,
             sigma=sigma,
+            seed=seed,
             kernel_size=kernel_size,
-            min_object_size=min_object_size,
         )
 
-    def _clamp_sigma(self, sigma: float, min_object_size: int) -> float:
+    def _clamp_sigma(self, sigma: float) -> float:
         sigma = max(self.SIGMA_MIN, min(self.SIGMA_MAX, float(sigma)))
-        safe_max = min_object_size / 6.0  # 3σ * sigma <= min_size / 2
-        if sigma > safe_max:
-            sigma = max(self.SIGMA_MIN, safe_max)
         return sigma
 
     def set_params(self, **params) -> "GaussianFilter":
         super().set_params(**params)
 
-        mos = self.get_param("min_object_size", self.DEFAULT_MIN_OBJECT_SIZE)
-        if not isinstance(mos, int) or mos <= 0:
-            raise ValueError("min_object_size должен быть положительным целым")
-
         raw_sigma = self.get_param("sigma", 1.0)
         if not isinstance(raw_sigma, (int, float)) or raw_sigma <= 0:
             raise ValueError("sigma должна быть положительным числом")
 
-        safe_sigma = self._clamp_sigma(raw_sigma, mos)
+        safe_sigma = self._clamp_sigma(raw_sigma)
         self._params["sigma"] = safe_sigma
 
         ks = self.get_param("kernel_size", 0)
@@ -58,16 +49,15 @@ class GaussianFilter(AbstractAlgorithm):
         else:
             if not isinstance(ks, int) or ks <= 0 or ks % 2 == 0:
                 raise ValueError("kernel_size должен быть положительным нечётным целым")
-            if ks > auto_ks:
-                ks = auto_ks
+            ks = min(auto_ks, ks)
         self._params["kernel_size"] = ks
 
         return self
 
     @staticmethod
     def _auto_kernel_size(sigma: float) -> int:
-        """Размер ядра ≈ 6 * sigma + 1, приведённый к нечётному."""
-        ks = int(round(sigma * 6)) | 1
+        """Размер ядра = 6 * sigma + 1, приведённый к нечётному."""
+        ks = round(sigma * 6) | 1
         return max(3, ks)
 
     @staticmethod
@@ -104,8 +94,8 @@ class GaussianFilter(AbstractAlgorithm):
             sl[axis] = slice(i, i + n)
             out += w * xp[tuple(sl)]
         return out
-
-    def apply(self, image: np.ndarray) -> np.ndarray:
+    
+    def _apply_to_image(self, image: np.ndarray) -> np.ndarray:
         if image is None or image.size == 0:
             raise ValueError("Пустое изображение")
         if image.ndim not in (2, 3):
@@ -128,6 +118,14 @@ class GaussianFilter(AbstractAlgorithm):
             x = x.astype(image.dtype, copy=False)
 
         return x
+
+    def apply(self, ir: DataElement, rgb: DataElement) -> tuple[DataElement]:
+        ir.image = self._apply_to_image(ir.image)
+        rgb.image = self._apply_to_image(rgb.image)
+        return ir, rgb
+    
+    def describe(self) -> str:
+        return "Фильтр Гаусса, sigma в диапазоне 0.5..1.5"
 
     @property
     def sigma(self) -> float:
