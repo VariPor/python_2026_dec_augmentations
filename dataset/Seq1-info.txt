@@ -1,0 +1,27 @@
+Date - Tuesday, October 31, 2017
+Time - 1:18:38 PM
+Weather Observation Time - 1:53 PM
+Temp - 66.9 F
+Windchill - N/A
+Dew Pint - 48.0 F
+Humidtiy - 51 %
+Pressure - 30.14 in
+Visibility - 10.0 mi
+Wind Dir - Variable
+Wind Speed - 3.5 MPH
+Gust Speed - N/A
+Precip - N\A
+Events - None
+Conditions - Clear
+Target Density - Low
+Elevation - Ground Level
+Visual Camera - Sony Xperia
+Visual FPS - 30
+Visual Resolution - 1280x720
+IR Camera - Flir Vue Pro
+IR FPS - 30
+IR Resolution - 336x256
+Length - 00:00:49
+Frames - 1488
+Notes - Shot outside of the west dorms at Georgia Tech in between Volleyball courts, and in front of large turf field. Only person targets. The motion is mostly perpendicular and\or parallel to the camera.
+Cameras were stationary on tripods.
