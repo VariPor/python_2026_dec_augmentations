@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
 import os
 import re
 
@@ -19,6 +19,7 @@ class ImageApp:
         self.dataset_path = None
         self.ir_files = []
         self.visual_files = []
+        self.save_path = None
 
         self._setup_gui()
 
@@ -28,7 +29,7 @@ class ImageApp:
 
     def _setup_gui(self):
         self.root.title("Аугментация изображений")
-        self.root.geometry("520x520")
+        self.root.geometry("520x600")
 
         self.btn_folder = tk.Button(
             self.root, text="Выбрать папку датасета", command=self.choose_dataset
@@ -51,6 +52,27 @@ class ImageApp:
             self.root, text="Обработать весь датасет", command=self.process_dataset
         )
         self.btn_all.pack(pady=(10, 5), fill="x", padx=20)
+        
+        self.progress = ttk.Progressbar(
+            self.root, orient="horizontal", mode="determinate", maximum=100
+        )
+        self.progress.pack(fill="x", padx=20, pady=(0, 5))
+
+        self.btn_save_folder = tk.Button(
+            self.root, text="Выбрать папку сохранения", command=self.choose_save_folder
+        )
+        self.btn_save_folder.pack(pady=(5, 5), fill="x", padx=20)
+
+        tk.Label(self.root, text="Путь сохранения:").pack(
+            anchor="w", padx=20, pady=(5, 0)
+        )
+        self.save_path_var = tk.StringVar(value="(не выбран)")
+        tk.Entry(
+            self.root,
+            textvariable=self.save_path_var,
+            state="readonly",
+            readonlybackground="#f0f0f0",
+        ).pack(fill="x", padx=20, pady=(0, 5))
 
         tk.Label(self.root, text="Путь к датасету:").pack(
             anchor="w", padx=20, pady=(10, 0)
@@ -86,6 +108,10 @@ class ImageApp:
         )
         self.listbox.pack(side="left", fill="both", expand=True)
         self.scrollbar.config(command=self.listbox.yview)
+        
+        self.listbox.bind("<Motion>", self._on_listbox_motion)
+        self.listbox.bind("<Leave>", self._hide_tooltip)
+        self._tooltip = None
 
         self.status = tk.Label(
             self.root, text="", fg="gray", wraplength=480, justify="left"
@@ -153,6 +179,30 @@ class ImageApp:
                 fg="gray",
             )
 
+    def choose_save_folder(self):
+        path = filedialog.askdirectory(title="Выберите папку для сохранения")
+        if not path:
+            return
+        self.save_path = path
+        self.save_path_var.set(path)
+        self.status.config(text="Папка сохранения выбрана", fg="gray")
+
+    def _save_pair(self, n, ir_element, vis_element):
+        if not self.save_path:
+            messagebox.showerror("Ошибка", "Сначала выберите папку сохранения")
+            return
+
+        ir_dir = os.path.join(self.save_path, "IR")
+        vis_dir = os.path.join(self.save_path, "Visual")
+        os.makedirs(ir_dir, exist_ok=True)
+        os.makedirs(vis_dir, exist_ok=True)
+
+        ir_name = os.path.basename(self.ir_files[n - 1])
+        vis_name = os.path.basename(self.visual_files[n - 1])
+
+        Image.fromarray(ir_element.image).save(os.path.join(ir_dir, ir_name))
+        Image.fromarray(vis_element.image).save(os.path.join(vis_dir, vis_name))
+
     def _list_images(self, folder):
         files = [f for f in os.listdir(folder) if f.lower().endswith(IMAGE_EXTS)]
         files.sort()
@@ -160,7 +210,7 @@ class ImageApp:
 
     def get_selected_algorithms(self):
         return [self.algorithms[i] for i in self.listbox.curselection()]
-    
+
     def _process_pair(self, n, show_preview=False):
         n_pairs = min(len(self.ir_files), len(self.visual_files))
         if not (1 <= n <= n_pairs):
@@ -173,9 +223,7 @@ class ImageApp:
         vis_path = self.visual_files[n - 1]
 
         ir_lines = self._read_seq_lines(os.path.join(self.dataset_path, self.seqn_ir))
-        vis_lines = self._read_seq_lines(
-            os.path.join(self.dataset_path, self.seqn_vis)
-        )
+        vis_lines = self._read_seq_lines(os.path.join(self.dataset_path, self.seqn_vis))
 
         # преобразовать разметку, взяв те строки, где номер кадра нужный
         ir_markup = []
@@ -200,14 +248,17 @@ class ImageApp:
             return
 
         try:
-            ir_element, vis_element = self._process_image(ir_element, vis_element, algorithms)
+            ir_element, vis_element = self._process_image(
+                ir_element, vis_element, algorithms
+            )
         except Exception as e:
             messagebox.showerror("Ошибка обработки", str(e))
             return
 
         # Дописываем разметку
         self._append_labels(ir_element, vis_element)
-        if (show_preview):
+        self._save_pair(n, ir_element, vis_element)
+        if show_preview:
             self._show_preview(
                 ir_orig,
                 ir_element.image,
@@ -244,15 +295,28 @@ class ImageApp:
 
         processed_count = 0
         errors = []
+        
+        self.progress["value"] = 0
+        self.progress["maximum"] = n_pairs
+        self.root.update_idletasks()
 
         for i in range(n_pairs):
             try:
-                self._process_pair(i, i == 1)
+                self._process_pair(i + 1, i == 0)
             except Exception as e:
                 errors.append(f"#{i + 1}: {e}")
                 continue
 
             processed_count += 1
+            
+            self.progress["value"] = i + 1
+            self.status.config(
+                text=f"Обработка: {i + 1}/{n_pairs}",
+                fg="gray",
+            )
+            self.root.update_idletasks()
+
+        self.progress["value"] = n_pairs
 
         if processed_count == 0:
             messagebox.showerror(
@@ -277,7 +341,10 @@ class ImageApp:
             return [line.rstrip("\n") for line in f]
 
     def _append_labels(self, ir_element, vis_element):
-        out_path = os.path.join(self.dataset_path, "Seq-processed-IR.json")
+        if not self.save_path:
+            return
+
+        out_path = os.path.join(self.save_path, "Seqn-IR.json")
         data = []
         if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
             try:
@@ -289,12 +356,12 @@ class ImageApp:
         data += ir_element.markup
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
-            
-        out_path = os.path.join(self.dataset_path, "Seq-processed-Vis.json")
+
+        out_path = os.path.join(self.save_path, "Seqn-Visual.json")
         data = []
         if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
             try:
-                with open(out_path, "r", encoding="utf-8-sig") as f:  # utf-8-sig убирает BOM
+                with open(out_path, "r", encoding="utf-8-sig") as f:
                     data = json.load(f)
             except json.JSONDecodeError as e:
                 print(f"Файл повреждён ({e}), начинаю с пустого списка")
@@ -317,6 +384,9 @@ class ImageApp:
             return False
         if not self.get_selected_algorithms():
             self.status.config(text="Выберите хотя бы один алгоритм", fg="red")
+            return False
+        if not self.save_path:
+            self.status.config(text="Сначала выберите папку сохранения", fg="red")
             return False
         return True
 
@@ -359,7 +429,6 @@ class ImageApp:
         names = ", ".join(a.name for a in selected_algorithms)
         self.status.config(text=f"Применено: {names}", fg="green")
 
-        # Показываем окно до/после
         self._show_preview(
             original,
             processed,
@@ -418,3 +487,66 @@ class ImageApp:
         scale = min(max_w / w, max_h / h, 1.0)
         new_size = (max(1, int(w * scale)), max(1, int(h * scale)))
         return pil_image.resize(new_size, Image.LANCZOS)
+    
+    def _on_listbox_motion(self, event):
+        index = self.listbox.nearest(event.y)
+        bbox = self.listbox.bbox(index)
+        if bbox is None:
+            self._hide_tooltip()
+            return
+
+        x, y, w, h = bbox
+        # курсор должен быть реально над элементом списка
+        if not (0 <= event.x < self.listbox.winfo_width()
+                and y <= event.y <= y + h):
+            self._hide_tooltip()
+            return
+
+        if index < 0 or index >= len(self.algorithms):
+            self._hide_tooltip()
+            return
+
+        alg = self.algorithms[index]
+        try:
+            text = alg.describe()
+        except Exception:
+            self._hide_tooltip()
+            return
+
+        if not text:
+            self._hide_tooltip()
+            return
+
+        self._show_tooltip(text, event.x_root, event.y_root)
+
+    def _show_tooltip(self, text, x_root, y_root):
+        if self._tooltip is not None:
+            # обновляем текст, если tooltip уже показан
+            try:
+                self._tooltip_label.config(text=text)
+                self._tooltip.geometry(f"+{x_root + 12}+{y_root + 12}")
+                return
+            except tk.TclError:
+                self._tooltip = None
+
+        self._tooltip = tk.Toplevel(self.root)
+        self._tooltip.wm_overrideredirect(True)
+        self._tooltip.wm_geometry(f"+{x_root + 12}+{y_root + 12}")
+        self._tooltip_label = tk.Label(
+            self._tooltip,
+            text=text,
+            justify="left",
+            background="#ffffe0",
+            relief="solid",
+            borderwidth=1,
+            wraplength=300,
+        )
+        self._tooltip_label.pack()
+
+    def _hide_tooltip(self, event=None):
+        if self._tooltip is not None:
+            try:
+                self._tooltip.destroy()
+            except tk.TclError:
+                pass
+            self._tooltip = None
