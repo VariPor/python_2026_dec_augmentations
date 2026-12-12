@@ -5,7 +5,6 @@ from algorithms import AbstractAlgorithm, DataElement
 from algorithms.gaussian_noise import GaussianNoise
 
 
-# ---------------------------------------------------------------- fixtures
 def _make_markup_small_and_large():
     """Мелкий bbox (10×10=100 < 400) и крупный (40×40=1600 > 400)."""
     return [
@@ -104,7 +103,6 @@ class TestInit:
         assert g.get_param("small_obj_boost", None) == pytest.approx(2.0)
 
 
-# ---------------------------------------------------------------- helpers
 class TestDtypeRange:
     def test_uint8(self):
         assert GaussianNoise._dtype_range(np.zeros((4, 4), np.uint8)) == 255.0
@@ -215,7 +213,6 @@ class TestAddNoise:
         np.testing.assert_array_equal(out, img)
 
 
-# ---------------------------------------------------------------- public API
 class TestApply:
     def test_returns_two_elements(self, ir_element, rgb_element):
         result = GaussianNoise().apply(ir_element, rgb_element)
