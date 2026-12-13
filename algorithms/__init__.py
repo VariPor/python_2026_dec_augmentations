@@ -4,5 +4,6 @@ from .gaussian_noise import GaussianNoise
 from .rayleigh_noise import RayleighNoise
 from .expo_noise import ExponentialNoise
 from .mean_filter import MeanFilter
+from .median_filter import MedianFilter
 
-__all__ = ["AbstractAlgorithm", "DataElement", "GaussianFilter", "GaussianNoise", "RayleighNoise", "ExponentialNoise", "MeanFilter"]
+__all__ = ["AbstractAlgorithm", "DataElement", "GaussianFilter", "GaussianNoise", "RayleighNoise", "ExponentialNoise", "MeanFilter", "MedianFilter"]
