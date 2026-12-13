@@ -5,7 +5,7 @@ import re
 
 from PIL import Image, ImageTk
 
-from algorithms import GaussianFilter, GaussianNoise, RayleighNoise, ExponentialNoise, MeanFilter, MedianFilter, DataElement
+from algorithms import GaussianFilter, GaussianNoise, RayleighNoise, ExponentialNoise, MeanFilter, MedianFilter, HistogramEqualizationY, DataElement
 from export import Exporter
 import json
 
@@ -23,7 +23,8 @@ class ImageApp:
 
         self._setup_gui()
 
-        self.algorithms = [GaussianFilter("Фильтр Гаусса"), GaussianNoise("Шум Гаусса"), RayleighNoise("Шум Рэлея"), ExponentialNoise("Экспоненциальнй шум"), MeanFilter("Усредняющий фильтр"), MedianFilter("Медианный фильтр")]
+        self.algorithms = [GaussianFilter("Фильтр Гаусса"), GaussianNoise("Шум Гаусса"), RayleighNoise("Шум Рэлея"), 
+                           ExponentialNoise("Экспоненциальнй шум"), MeanFilter("Усредняющий фильтр"), MedianFilter("Медианный фильтр"), HistogramEqualizationY("Эквализация гистограммы")]
         for alg in self.algorithms:
             self.listbox.insert("end", alg.name)
 
