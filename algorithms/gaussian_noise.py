@@ -92,7 +92,6 @@ class GaussianNoise(AbstractAlgorithm):
             noisy = noisy.astype(image.dtype)
         return noisy
 
-    # ------------------------------------------------------------------- public
     def apply(self, ir: DataElement, rgb: DataElement) -> tuple[DataElement]:
         h, w = rgb.image.shape[:2]
         if ir.image.shape[:2] != (h, w):
