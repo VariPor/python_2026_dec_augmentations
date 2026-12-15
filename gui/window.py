@@ -183,80 +183,27 @@ class ImageApp:
 
     def _setup_gui(self):
         self.root.title("Аугментация изображений")
-        self.root.geometry("520x700")
+        self.root.geometry("650x800")
 
         self.btn_folder = tk.Button(
             self.root, text="Выбрать папку датасета", command=self.choose_dataset
         )
         self.btn_folder.pack(pady=(15, 5), fill="x", padx=20)
-        self.btn_reference = tk.Button(self.root,
-                                    text="Выбрать цветной эталон для алгоритма №11",
-                                    command=self.choose_reference_image,)
-        self.btn_patch_donor = tk.Button(
-                                    self.root,
-                                    text="Выбрать RGB-донор для алгоритма №13",
-                                    command=self.choose_patch_donor,
-                                )
-        self.btn_patch_donor.pack(pady=5, fill="x", padx=20)
-
-        self.patch_donor_var = tk.StringVar(
-                value="Донор не выбран"
-            )
-
-        tk.Label(
-                self.root,
-                textvariable=self.patch_donor_var,
-                wraplength=460,
-            ).pack(padx=20)
-                                    
-        self.btn_reference.pack(pady=(5, 5),
-                                fill="x",
-                                padx=20,)
-
-        self.reference_path_var = tk.StringVar(
-            value="Эталон не выбран"
+        tk.Label(self.root, text="Путь к датасету:").pack(
+            anchor="w", padx=20, pady=(10, 0)
         )
-        row = tk.Frame(self.root)
-        row.pack(fill="x", padx=20, pady=(10, 5))
+        self.path_var = tk.StringVar(value="(не выбран)")
+        tk.Entry(
+            self.root,
+            textvariable=self.path_var,
+            state="readonly",
+            readonlybackground="#f0f0f0",
+        ).pack(fill="x", padx=20, pady=(0, 5))
 
-        tk.Label(row, text="Номер изображения (с 1):").pack(side="left")
-        self.number_var = tk.StringVar()
-
-        tk.Entry(row, textvariable=self.number_var, width=8).pack(side="left", padx=5)
-        self.btn_one = tk.Button(
-            row, text="Обработать по номеру", command=self.process_by_number
+        self.info_var = tk.StringVar(value="")
+        tk.Label(self.root, textvariable=self.info_var, fg="gray").pack(
+            anchor="w", padx=20
         )
-        self.btn_one.pack(side="left", padx=5)
-        self.btn_scale_demo = ttk.Button(
-                                        self.root,
-                                        text="Демонстрация №15 — масштабирование объекта",
-                                        command=self.open_scale_normalization_demo,
-                                    )
-        self.btn_scale_demo.pack(
-                                        pady=5,
-                                        fill="x",
-                                        padx=20,
-                                    )
-        self.btn_copy_paste_settings = ttk.Button(
-                                        self.root,
-                                        text="Настройки №16 — Object Copy-Paste",
-                                        command=self.open_copy_paste_settings,
-                                    )
-
-        self.btn_copy_paste_settings.pack(
-            pady=5,
-            fill="x",
-            padx=20,
-        )
-        self.btn_all = tk.Button(
-            self.root, text="Обработать весь датасет", command=self.process_dataset
-        )
-        self.btn_all.pack(pady=(10, 5), fill="x", padx=20)
-        
-        self.progress = ttk.Progressbar(
-            self.root, orient="horizontal", mode="determinate", maximum=100
-        )
-        self.progress.pack(fill="x", padx=20, pady=(0, 5))
 
         self.btn_save_folder = tk.Button(
             self.root, text="Выбрать папку сохранения", command=self.choose_save_folder
@@ -274,22 +221,6 @@ class ImageApp:
             readonlybackground="#f0f0f0",
         ).pack(fill="x", padx=20, pady=(0, 5))
 
-        tk.Label(self.root, text="Путь к датасету:").pack(
-            anchor="w", padx=20, pady=(10, 0)
-        )
-        self.path_var = tk.StringVar(value="(не выбран)")
-        tk.Entry(
-            self.root,
-            textvariable=self.path_var,
-            state="readonly",
-            readonlybackground="#f0f0f0",
-        ).pack(fill="x", padx=20, pady=(0, 5))
-
-        self.info_var = tk.StringVar(value="")
-        tk.Label(self.root, textvariable=self.info_var, fg="gray").pack(
-            anchor="w", padx=20
-        )
-
         tk.Label(self.root, text="Алгоритмы (Ctrl/Shift — выбор нескольких):").pack(
             anchor="w", padx=20, pady=(10, 0)
         )
@@ -303,7 +234,7 @@ class ImageApp:
             list_frame,
             selectmode="extended",
             yscrollcommand=self.scrollbar.set,
-            height=6,
+            height=12,
             exportselection=False,
         )
         self.listbox.pack(side="left", fill="both", expand=True)
@@ -313,16 +244,57 @@ class ImageApp:
         self.listbox.bind("<Leave>", self._hide_tooltip)
         self._tooltip = None
 
+        settings = ttk.LabelFrame(self.root, text="Дополнительные настройки алгоритмов", padding=8)
+        settings.pack(fill="x", padx=20, pady=5)
+        for column in (0, 1):
+            settings.columnconfigure(column, weight=1, uniform="settings")
+
+        self.reference_path_var = tk.StringVar(value="Эталон не выбран")
+        self.patch_donor_var = tk.StringVar(value="Донор не выбран")
+
+        self.btn_reference = tk.Button(settings, text="№11 — Выбрать цветной эталон",
+                                       command=self.choose_reference_image)
+        self.btn_patch_donor = tk.Button(settings, text="№13 — Выбрать RGB-донор",
+                                         command=self.choose_patch_donor)
+        self.btn_scale_demo = ttk.Button(settings, text="№15 — Демонстрация масштаба",
+                                         command=self.open_scale_normalization_demo)
+        self.btn_copy_paste_settings = ttk.Button(settings, text="№16 — Настройки Copy-Paste",
+                                                  command=self.open_copy_paste_settings)
+        for i, button in enumerate((self.btn_reference, self.btn_patch_donor,
+                                    self.btn_scale_demo, self.btn_copy_paste_settings)):
+            button.grid(row=i // 2, column=i % 2, sticky="ew", padx=3, pady=3)
+
+        for i, variable in enumerate((self.reference_path_var, self.patch_donor_var)):
+            tk.Entry(settings, textvariable=variable, state="readonly",
+                     readonlybackground="#f0f0f0").grid(row=2+i, column=0,
+                     columnspan=2, sticky="ew", padx=3, pady=2)
+
+        row = tk.Frame(self.root)
+        row.pack(fill="x", padx=20, pady=(10, 5))
+
+        tk.Label(row, text="Номер изображения (с 1):").pack(side="left")
+        self.number_var = tk.StringVar()
+
+        tk.Entry(row, textvariable=self.number_var, width=8).pack(side="left", padx=5)
+        self.btn_one = tk.Button(
+            row, text="Обработать по номеру", command=self.process_by_number
+        )
+        self.btn_one.pack(side="left", padx=5)
+        self.btn_all = tk.Button(
+            self.root, text="Обработать весь датасет", command=self.process_dataset
+        )
+        self.btn_all.pack(pady=(10, 5), fill="x", padx=20)
+        
+        self.progress = ttk.Progressbar(
+            self.root, orient="horizontal", mode="determinate", maximum=100
+        )
+        self.progress.pack(fill="x", padx=20, pady=(0, 5))
+
         self.status = tk.Label(
             self.root, text="", fg="gray", wraplength=480, justify="left"
         )
         self.status.pack(pady=5, padx=20)
 
-
-        self.status.pack(pady=5, padx=20)
-
-    
-    
     def open_scale_normalization_demo(self):
         """Демонстрация алгоритма №15 для выбранного кадра."""
 
