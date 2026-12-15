@@ -1,6 +1,5 @@
 
 import numpy as np
-from PIL import Image, ImageFilter
 
 from algorithms.abstract_algorithm import AbstractAlgorithm, DataElement
 
@@ -178,12 +177,26 @@ class SobelPrewittUnsharp(AbstractAlgorithm):
         result = original + k * (original - blurred)
         """
 
-        blurred = np.asarray(
-            Image.fromarray(image).filter(
-                ImageFilter.GaussianBlur(radius=sigma)
-            ),
-            dtype=np.float64,
-        )
+        # Разделимая гауссова свёртка, реализованная только на NumPy.
+        # Границы расширяем крайними пикселями (mode="edge").
+        if not np.isfinite(sigma) or sigma <= 0:
+            raise ValueError("sigma должен быть положительным числом")
+        radius = max(1, int(np.ceil(3.0 * sigma)))
+        positions = np.arange(-radius, radius + 1, dtype=np.float64)
+        kernel = np.exp(-0.5 * (positions / sigma) ** 2)
+        kernel /= kernel.sum()
+
+        blurred = image.astype(np.float64)
+        for axis in (0, 1):
+            padding = [(0, 0)] * blurred.ndim
+            padding[axis] = (radius, radius)
+            padded = np.pad(blurred, padding, mode="edge")
+            result_axis = np.zeros_like(blurred)
+            for offset, weight in enumerate(kernel):
+                slices = [slice(None)] * blurred.ndim
+                slices[axis] = slice(offset, offset + blurred.shape[axis])
+                result_axis += weight * padded[tuple(slices)]
+            blurred = result_axis
 
         original = image.astype(np.float64)
 

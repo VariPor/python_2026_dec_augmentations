@@ -18,6 +18,7 @@ from algorithms import (
     DataElement,
 )
 from export import Exporter
+from coco_exporter import CocoExporter
 import json
 
 IMAGE_EXTS = (".png", ".jpg", ".jpeg")
@@ -812,9 +813,15 @@ class ImageApp:
                 vis_element,
             )
 
-            self._append_labels(
-                ir_element,
-                vis_element,
+            CocoExporter(
+                os.path.join(self.save_path, "annotations_coco.json"),
+                strict_categories=True,
+            ).save_pair(
+                pair_id=n,
+                ir_element=ir_element,
+                rgb_element=vis_element,
+                ir_filename=os.path.basename(ir_path),
+                rgb_filename=os.path.basename(vis_path),
             )
 
         except Exception as e:
@@ -924,36 +931,6 @@ class ImageApp:
             return []
         with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
             return [line.rstrip("\n") for line in f]
-
-    def _append_labels(self, ir_element, vis_element):
-        if not self.save_path:
-            return
-
-        out_path = os.path.join(self.save_path, "Seqn-IR.json")
-        data = []
-        if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
-            try:
-                with open(out_path, "r", encoding="utf-8-sig") as f:
-                    data = json.load(f)
-            except json.JSONDecodeError as e:
-                print(f"Файл повреждён ({e}), начинаю с пустого списка")
-                data = []
-        data += ir_element.markup
-        with open(out_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-
-        out_path = os.path.join(self.save_path, "Seqn-Visual.json")
-        data = []
-        if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
-            try:
-                with open(out_path, "r", encoding="utf-8-sig") as f:
-                    data = json.load(f)
-            except json.JSONDecodeError as e:
-                print(f"Файл повреждён ({e}), начинаю с пустого списка")
-                data = []
-        data += vis_element.markup
-        with open(out_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
 
     def _process_image(self, data_ir, data_vis, algorithms):
         for alg in algorithms:

@@ -52,6 +52,7 @@ class GeometricTransformations(AbstractAlgorithm):
         shear_factor=0.15,
         crop_fraction=0.9,
         min_bbox_size=4,
+        min_visibility=0.5,
     ):
         super().__init__(
             name=name,
@@ -64,6 +65,7 @@ class GeometricTransformations(AbstractAlgorithm):
             shear_factor=shear_factor,
             crop_fraction=crop_fraction,
             min_bbox_size=min_bbox_size,
+            min_visibility=min_visibility,
         )
 
     def set_params(self, **params):
@@ -76,6 +78,7 @@ class GeometricTransformations(AbstractAlgorithm):
             "shear_factor",
             "crop_fraction",
             "min_bbox_size",
+            "min_visibility",
         }
 
         for key in params:
@@ -131,6 +134,17 @@ class GeometricTransformations(AbstractAlgorithm):
         ):
             raise ValueError(
                 "min_bbox_size должен быть положительным"
+            )
+
+        visibility = updated.get("min_visibility", 0.5)
+        if (
+            not isinstance(visibility, (int, float))
+            or isinstance(visibility, bool)
+            or not math.isfinite(visibility)
+            or not 0 < visibility <= 1
+        ):
+            raise ValueError(
+                "min_visibility должен быть в диапазоне (0, 1]"
             )
 
         self._params = updated
@@ -297,22 +311,107 @@ class GeometricTransformations(AbstractAlgorithm):
         return result
 
     @staticmethod
-    def _transform_bbox(item, matrix, width, height):
-        """
-        Пересчитывает bbox через четыре угла.
+    def _polygon_area(points):
+        """Площадь многоугольника по формуле Гаусса."""
+        points = np.asarray(points, dtype=np.float64)
 
-        Для поворота и shear возвращает
-        осевой прямоугольник, охватывающий
-        преобразованный объект.
-        """
+        if len(points) < 3:
+            return 0.0
 
+        x = points[:, 0]
+        y = points[:, 1]
+
+        return 0.5 * abs(
+            np.dot(x, np.roll(y, -1))
+            - np.dot(y, np.roll(x, -1))
+        )
+
+    @staticmethod
+    def _clip_polygon(points, width, height):
+        """Отсечение многоугольника границами кадра."""
+        polygon = [
+            np.asarray(p, dtype=np.float64)
+            for p in points
+        ]
+
+        boundaries = (
+            (0, 0.0, True),
+            (0, float(width), False),
+            (1, 0.0, True),
+            (1, float(height), False),
+        )
+
+        for axis, boundary, keep_greater in boundaries:
+            if not polygon:
+                break
+
+            def inside(point):
+                return (
+                    point[axis] >= boundary
+                    if keep_greater
+                    else point[axis] <= boundary
+                )
+
+            def intersection(a, b):
+                delta = b[axis] - a[axis]
+
+                if abs(delta) < 1e-12:
+                    return a.copy()
+
+                t = np.clip(
+                    (boundary - a[axis]) / delta,
+                    0.0,
+                    1.0,
+                )
+
+                return a + t * (b - a)
+
+            result = []
+            previous = polygon[-1]
+
+            for current in polygon:
+                previous_inside = inside(previous)
+                current_inside = inside(current)
+
+                if current_inside:
+                    if not previous_inside:
+                        result.append(
+                            intersection(previous, current)
+                        )
+                    result.append(current)
+
+                elif previous_inside:
+                    result.append(
+                        intersection(previous, current)
+                    )
+
+                previous = current
+
+            polygon = result
+
+        return np.asarray(
+            polygon,
+            dtype=np.float64,
+        ).reshape(-1, 2)
+
+    @classmethod
+    def _transform_bbox(
+        cls,
+        item,
+        matrix,
+        width,
+        height,
+        min_visibility=0.5,
+    ):
+        """Пересчёт bbox и проверка доли видимого многоугольника."""
         x = float(item["x"])
         y = float(item["y"])
         w = float(item["width"])
         h = float(item["height"])
 
         if not all(
-            math.isfinite(v) for v in (x, y, w, h)
+            math.isfinite(v)
+            for v in (x, y, w, h)
         ):
             raise ValueError(
                 "Координаты bbox должны быть конечными"
@@ -320,35 +419,69 @@ class GeometricTransformations(AbstractAlgorithm):
 
         if w <= 0 or h <= 0:
             raise ValueError(
-                "Ширина и высота bbox должны быть положительными"
+                "Размеры bbox должны быть положительными"
             )
 
         corners = np.array([
             [x, y, 1.0],
             [x + w, y, 1.0],
-            [x, y + h, 1.0],
             [x + w, y + h, 1.0],
-        ]).T
+            [x, y + h, 1.0],
+        ], dtype=np.float64)
 
-        transformed = matrix @ corners
+        transformed = (
+            matrix @ corners.T
+        ).T[:, :2]
 
-        xs = transformed[0]
-        ys = transformed[1]
+        full_area = cls._polygon_area(transformed)
 
-        x1 = max(0.0, float(xs.min()))
-        y1 = max(0.0, float(ys.min()))
-        x2 = min(float(width), float(xs.max()))
-        y2 = min(float(height), float(ys.max()))
+        if full_area <= 1e-12:
+            return None
+
+        visible_polygon = cls._clip_polygon(
+            transformed,
+            width,
+            height,
+        )
+
+        visible_area = cls._polygon_area(
+            visible_polygon
+        )
+
+        if (
+            visible_area <= 1e-12
+            or visible_area / full_area + 1e-12 < min_visibility
+        ):
+            return None
+
+        x1 = max(
+            0.0,
+            float(visible_polygon[:, 0].min()),
+        )
+        y1 = max(
+            0.0,
+            float(visible_polygon[:, 1].min()),
+        )
+        x2 = min(
+            float(width),
+            float(visible_polygon[:, 0].max()),
+        )
+        y2 = min(
+            float(height),
+            float(visible_polygon[:, 1].max()),
+        )
 
         if x2 <= x1 or y2 <= y1:
             return None
 
         new_item = item.copy()
 
-        new_item["x"] = x1
-        new_item["y"] = y1
-        new_item["width"] = x2 - x1
-        new_item["height"] = y2 - y1
+        new_item.update(
+            x=x1,
+            y=y1,
+            width=x2 - x1,
+            height=y2 - y1,
+        )
 
         return new_item
 
@@ -360,6 +493,7 @@ class GeometricTransformations(AbstractAlgorithm):
         height,
     ):
         result = []
+
         min_size = self.get_param(
             "min_bbox_size", 4
         )
@@ -370,6 +504,9 @@ class GeometricTransformations(AbstractAlgorithm):
                 matrix,
                 width,
                 height,
+                min_visibility=self.get_param(
+                    "min_visibility", 0.5
+                ),
             )
 
             if transformed is None:
@@ -425,12 +562,18 @@ class GeometricTransformations(AbstractAlgorithm):
             return (
                 DataElement(
                     ir.image.copy(),
-                    [item.copy() for item in ir.markup],
+                    [
+                        item.copy()
+                        for item in ir.markup
+                    ],
                     ir.is_ir,
                 ),
                 DataElement(
                     rgb.image.copy(),
-                    [item.copy() for item in rgb.markup],
+                    [
+                        item.copy()
+                        for item in rgb.markup
+                    ],
                     rgb.is_ir,
                 ),
             )
@@ -464,5 +607,5 @@ class GeometricTransformations(AbstractAlgorithm):
             "преобразований RGB/IR: отражения, "
             "поворот, сдвиг, масштабирование, "
             "shear и crop. Bounding box "
-            "пересчитываются автоматически."
+            "пересчитываются с контролем видимой площади."
         )

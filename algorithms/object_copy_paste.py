@@ -1,9 +1,8 @@
 
 import math
 
-import cv2
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 
 from algorithms.abstract_algorithm import (
     AbstractAlgorithm,
@@ -22,7 +21,7 @@ class ObjectCopyPaste(AbstractAlgorithm):
     - независимые bbox для RGB и IR;
     - масштабирование 0.7..1.3;
     - поворот -20..20 градусов;
-    - маску GrabCut или пользовательскую маску;
+    - маску NumPy или пользовательскую маску;
     - альфа-смешивание;
     - IoU < 0.3;
     - до трёх новых объектов;
@@ -112,6 +111,7 @@ class ObjectCopyPaste(AbstractAlgorithm):
 
         if values["mask_mode"] not in (
             "grabcut",
+            "numpy",
             "rectangle",
         ):
             raise ValueError(
@@ -257,137 +257,409 @@ class ObjectCopyPaste(AbstractAlgorithm):
             "height": y2 - y1,
         }
 
-    def _grabcut_mask(self, rgb_image, bbox):
-        """
-        Строит приближённую маску объекта
-        с помощью GrabCut.
+    @staticmethod
+    def _kmeans(samples, k=5):
+        """Детерминированная кластеризация цветовых признаков."""
+        samples = np.asarray(samples, dtype=np.float64)
+        centers = [samples.mean(axis=0)]
 
-        При неудаче возвращает None.
-        """
-        bounds = self._bounds(bbox, rgb_image)
+        for _ in range(1, min(k, len(samples))):
+            d = (
+                (samples[:, None] - np.array(centers)) ** 2
+            ).sum(axis=2)
+
+            centers.append(
+                samples[np.argmax(d.min(axis=1))]
+            )
+
+        centers = np.array(centers)
+
+        for _ in range(15):
+            labels = (
+                (samples[:, None] - centers) ** 2
+            ).sum(axis=2).argmin(axis=1)
+
+            updated = centers.copy()
+
+            for i in range(len(centers)):
+                if np.any(labels == i):
+                    updated[i] = samples[
+                        labels == i
+                    ].mean(axis=0)
+
+            if np.allclose(updated, centers):
+                break
+
+            centers = updated
+
+        return centers
+
+    @staticmethod
+    def _morph(mask, dilate):
+        h, w = mask.shape
+
+        padded = np.pad(
+            mask,
+            1,
+            constant_values=False,
+        )
+
+        result = (
+            np.zeros_like(mask)
+            if dilate
+            else np.ones_like(mask)
+        )
+
+        for y in range(3):
+            for x in range(3):
+                region = padded[
+                    y:y + h,
+                    x:x + w,
+                ]
+
+                if dilate:
+                    result |= region
+                else:
+                    result &= region
+
+        return result
+
+    @staticmethod
+    def _components(mask):
+        visited = np.zeros_like(
+            mask,
+            dtype=bool,
+        )
+
+        h, w = mask.shape
+
+        for y, x in np.argwhere(mask):
+
+            if visited[y, x]:
+                continue
+
+            stack = [(int(y), int(x))]
+            visited[y, x] = True
+            points = []
+
+            while stack:
+
+                cy, cx = stack.pop()
+
+                points.append((cy, cx))
+
+                for dy, dx in (
+                    (0, 1),
+                    (0, -1),
+                    (1, 0),
+                    (-1, 0),
+                ):
+                    ny = cy + dy
+                    nx = cx + dx
+
+                    if (
+                        0 <= ny < h
+                        and 0 <= nx < w
+                        and mask[ny, nx]
+                        and not visited[ny, nx]
+                    ):
+                        visited[ny, nx] = True
+                        stack.append((ny, nx))
+
+            yield np.asarray(points)
+
+    @classmethod
+    def _fill_holes(cls, mask):
+        result = mask.copy()
+
+        h, w = mask.shape
+
+        for points in cls._components(~mask):
+
+            y, x = points.T
+
+            if not np.any(
+                (y == 0)
+                | (x == 0)
+                | (y == h - 1)
+                | (x == w - 1)
+            ):
+                result[y, x] = True
+
+        return result
+
+    def _numpy_mask(
+        self,
+        rgb_image,
+        bbox,
+        ir_patch=None,
+    ):
+        bounds = self._bounds(
+            bbox,
+            rgb_image,
+        )
 
         if bounds is None:
             return None
 
         x1, y1, x2, y2 = bounds
-        height, width = rgb_image.shape[:2]
 
-        # GrabCut требует фон вокруг объекта.
-        margin = max(12, int(max(
-            x2 - x1,
-            y2 - y1,
-        ) * 0.2))
+        h = y2 - y1
+        w = x2 - x1
 
-        rx1 = max(0, x1 - margin)
-        ry1 = max(0, y1 - margin)
-        rx2 = min(width, x2 + margin)
-        ry2 = min(height, y2 + margin)
+        if min(h, w) < 4:
+            return None
+
+        margin = max(4, min(h, w) // 4)
+
+        a = max(0, x1 - margin)
+        b = max(0, y1 - margin)
+
+        c = min(
+            rgb_image.shape[1],
+            x2 + margin,
+        )
+
+        d = min(
+            rgb_image.shape[0],
+            y2 + margin,
+        )
 
         roi = rgb_image[
-            ry1:ry2,
-            rx1:rx2,
-        ].copy()
+            b:d,
+            a:c,
+        ].astype(float) / 255
 
-        if roi.shape[0] < 4 or roi.shape[1] < 4:
-            return None
-
-        local_rect = (
-            x1 - rx1,
-            y1 - ry1,
-            x2 - x1,
-            y2 - y1,
-        )
-
-        # Маска: вне bbox — гарантированный фон,
-        # внутри bbox — вероятный передний план.
-        gc_mask = np.full(
+        region = np.zeros(
             roi.shape[:2],
-            cv2.GC_BGD,
-            dtype=np.uint8,
+            bool,
         )
 
-        lx, ly, lw, lh = local_rect
+        region[
+            y1 - b:y2 - b,
+            x1 - a:x2 - a,
+        ] = True
 
-        gc_mask[
-            ly:ly + lh,
-            lx:lx + lw,
-        ] = cv2.GC_PR_FGD
+        patch = rgb_image[
+            y1:y2,
+            x1:x2,
+        ].astype(float) / 255
 
-        # Центральную часть считаем передним планом.
-        cx1 = lx + int(lw * 0.35)
-        cx2 = lx + int(lw * 0.65)
-        cy1 = ly + int(lh * 0.25)
-        cy2 = ly + int(lh * 0.75)
+        # Образцы фона.
 
-        if cx2 <= cx1 or cy2 <= cy1:
+        bg = roi[~region]
+
+        if not len(bg):
             return None
 
-        gc_mask[cy1:cy2, cx1:cx2] = cv2.GC_FGD
+        # Образцы переднего плана.
 
-        bg_model = np.zeros((1, 65), np.float64)
-        fg_model = np.zeros((1, 65), np.float64)
+        fg = patch[
+            :,
+            w // 3:max(w // 3 + 1, 2 * w // 3),
+        ].reshape(-1, 3)
 
-        try:
-            cv2.grabCut(
-                cv2.cvtColor(roi, cv2.COLOR_RGB2BGR),
-                gc_mask,
-                None,
-                bg_model,
-                fg_model,
-                5,
-                cv2.GC_INIT_WITH_MASK,
+        # Кластеризация переднего плана и фона.
+
+        f = self._kmeans(
+            fg[::max(1, len(fg) // 4000)]
+        )
+
+        g = self._kmeans(
+            bg[::max(1, len(bg) // 4000)]
+        )
+
+        df = (
+            (patch[:, :, None, :] - f) ** 2
+        ).sum(axis=3).min(axis=2)
+
+        db = (
+            (patch[:, :, None, :] - g) ** 2
+        ).sum(axis=3).min(axis=2)
+
+        score = (
+            (db - df)
+            / (db + df + 0.01)
+        )
+
+        # Дополнительная информация
+        # из инфракрасного изображения.
+
+        if ir_patch is not None:
+
+            thermal = self._resize(
+                ir_patch,
+                w,
+                h,
+            ).astype(float) / 255
+
+            border = np.concatenate((
+                thermal[:, 0],
+                thermal[:, -1],
+            ))
+
+            center = thermal[
+                :,
+                w // 3:max(w // 3 + 1, 2 * w // 3),
+            ]
+
+            contrast = (
+                np.median(center)
+                - np.median(border)
             )
-        except cv2.error:
+
+            if abs(contrast) > 0.08:
+
+                score += 0.35 * np.clip(
+                    (
+                        thermal - np.median(border)
+                    )
+                    * np.sign(contrast)
+                    / abs(contrast),
+                    -1,
+                    1,
+                )
+
+        # Формирование бинарной маски.
+
+        mask = score > 0.03
+
+        # Морфологическое замыкание.
+
+        mask = self._morph(
+            self._morph(mask, True),
+            False,
+        ) | mask
+
+        # Выделение крупнейшей компоненты.
+
+        components = list(
+            self._components(mask)
+        )
+
+        if not components:
             return None
 
-        binary = np.where(
-            (gc_mask == cv2.GC_FGD)
-            | (gc_mask == cv2.GC_PR_FGD),
-            255,
+        points = max(
+            components,
+            key=len,
+        )
+
+        mask = np.zeros(
+            (h, w),
+            bool,
+        )
+
+        mask[tuple(points.T)] = True
+
+        # Заполнение внутренних отверстий.
+
+        mask = self._fill_holes(mask)
+
+        # Проверка качества маски.
+
+        ys, xs = np.where(mask)
+
+        if (
+            mask.mean() < 0.20
+            or mask.mean() > 0.95
+            or np.ptp(ys) + 1 < 0.75 * h
+        ):
+            return None
+
+        return mask.astype(np.uint8) * 255
+
+    def _grabcut_mask(self, rgb_image, bbox):
+        """
+        Название сохранено для совместимости с GUI.
+        Фактически используется сегментация NumPy.
+        """
+        return self._numpy_mask(
+            rgb_image,
+            bbox,
+        )
+
+    @classmethod
+    def _feather_mask(cls, mask, feather):
+
+        binary = mask > 0
+        current = binary.copy()
+
+        distance = np.zeros(
+            binary.shape,
+            np.float32,
+        )
+
+        for _ in range(int(math.ceil(feather))):
+
+            distance[current] += 1
+
+            current = cls._morph(
+                current,
+                False,
+            )
+
+            if not current.any():
+                break
+
+        # Сохранение непрозрачности
+        # тонких частей силуэта.
+
+        radius = int(math.ceil(feather))
+
+        h, w = binary.shape
+
+        padded = np.pad(
+            distance,
+            radius,
+        )
+
+        peak = np.zeros_like(distance)
+
+        for y in range(2 * radius + 1):
+            for x in range(2 * radius + 1):
+
+                np.maximum(
+                    peak,
+                    padded[
+                        y:y + h,
+                        x:x + w,
+                    ],
+                    out=peak,
+                )
+
+        return np.clip(
+            distance / np.maximum(
+                1,
+                np.minimum(feather, peak),
+            ),
             0,
-        ).astype(np.uint8)
-
-        # Убираем небольшие изолированные области.
-        count, labels, stats, _ = (
-            cv2.connectedComponentsWithStats(
-                binary,
-                connectivity=8,
-            )
+            1,
         )
 
-        if count <= 1:
-            return None
-
-        largest = 1 + np.argmax(
-            stats[1:, cv2.CC_STAT_AREA]
+    def _source_mask(
+        self,
+        rgb_image,
+        bbox,
+        ir_patch=None,
+    ):
+        bounds = self._bounds(
+            bbox,
+            rgb_image,
         )
-
-        binary = (
-            (labels == largest).astype(np.uint8) * 255
-        )
-
-        # Возвращаем маску именно bbox, не всего ROI.
-        object_mask = binary[
-            ly:ly + lh,
-            lx:lx + lw,
-        ].copy()
-
-        if np.count_nonzero(object_mask) < 10:
-            return None
-
-        return object_mask
-
-    def _source_mask(self, rgb_image, bbox):
-        bounds = self._bounds(bbox, rgb_image)
 
         if bounds is None:
             return None
 
         x1, y1, x2, y2 = bounds
+
         height = y2 - y1
         width = x2 - x1
 
+        # Пользовательская маска.
+
         if self._mask is not None:
+
             if self._mask.shape != rgb_image.shape[:2]:
                 raise ValueError(
                     "Размер маски не совпадает с RGB"
@@ -403,13 +675,32 @@ class ObjectCopyPaste(AbstractAlgorithm):
                 "use_mask=True, но маска не задана"
             )
 
-        if self.get_param("mask_mode", "grabcut") == "grabcut":
-            mask = self._grabcut_mask(rgb_image, bbox)
+        # Автоматическая сегментация.
+
+        if self.get_param(
+            "mask_mode",
+            "grabcut",
+        ) in ("grabcut", "numpy"):
+
+            mask = (
+                self._grabcut_mask(
+                    rgb_image,
+                    bbox,
+                )
+                if ir_patch is None
+                else self._numpy_mask(
+                    rgb_image,
+                    bbox,
+                    ir_patch,
+                )
+            )
 
             if mask is not None:
                 return mask
 
-        # Резервный режим: прямоугольная маска.
+        # Резервный режим:
+        # прямоугольная маска.
+
         return np.full(
             (height, width),
             255,
@@ -432,17 +723,21 @@ class ObjectCopyPaste(AbstractAlgorithm):
         """
 
         normalizer = ObjectScaleNormalization(
-            self.get_param("scale_factor", 1.0)
+            self.get_param(
+                "scale_factor",
+                1.0,
+            )
         )
 
-        # Для №15 передаём одно изображение дважды,
-        # чтобы использовать его проверенную логику
-        # извлечения и масштабирования.
+        # Масштабная нормализация RGB.
+
         _, rgb_patch, _ = normalizer.prepare(
             rgb_image,
             rgb_image,
             rgb_bbox,
         )
+
+        # Масштабная нормализация IR.
 
         ir_patch, _, _ = normalizer.prepare(
             ir_image,
@@ -455,18 +750,24 @@ class ObjectCopyPaste(AbstractAlgorithm):
         )
 
         rgb_bounds = self._bounds(
-            rgb_bbox, rgb_image
+            rgb_bbox,
+            rgb_image,
         )
 
         mask = self._source_mask(
-            rgb_image, rgb_bbox
+            rgb_image,
+            rgb_bbox,
+            ir_patch,
         )
 
         if mask is None:
             return None
 
-        # Масштабируем исходную маску до RGB-фрагмента.
-        rgb_height, rgb_width = rgb_patch.shape[:2]
+        # Масштабирование исходной маски.
+
+        rgb_height, rgb_width = (
+            rgb_patch.shape[:2]
+        )
 
         mask = self._resize(
             mask,
@@ -475,23 +776,29 @@ class ObjectCopyPaste(AbstractAlgorithm):
             nearest=True,
         )
 
-        # Разные bbox имеют разные размеры.
-        # Для согласованной вставки используем
-        # размер RGB-фрагмента как общий холст.
+        # Приведение IR к размеру RGB.
+
         ir_patch = self._resize(
             ir_patch,
             rgb_width,
             rgb_height,
         )
 
-        angle = self.get_param("angle", 0.0)
+        # Согласованный поворот.
+
+        angle = self.get_param(
+            "angle",
+            0.0,
+        )
 
         rgb_patch = self._rotate(
-            rgb_patch, angle
+            rgb_patch,
+            angle,
         )
 
         ir_patch = self._rotate(
-            ir_patch, angle
+            ir_patch,
+            angle,
         )
 
         mask = self._rotate(
@@ -503,19 +810,28 @@ class ObjectCopyPaste(AbstractAlgorithm):
         if self._mask_bbox(mask) is None:
             return None
 
-        alpha = np.asarray(
-            Image.fromarray(mask).filter(
-                ImageFilter.GaussianBlur(
-                    radius=self.get_param("feather", 8) / 2
-                )
-            ),
-            dtype=np.float32,
-        ) / 255.0
+        # Формирование альфа-маски.
 
-        return ir_patch, rgb_patch, mask, alpha
+        alpha = self._feather_mask(
+            mask,
+            self.get_param("feather", 8),
+        )
+
+        return (
+            ir_patch,
+            rgb_patch,
+            mask,
+            alpha,
+        )
 
     @staticmethod
-    def _paste(image, patch, alpha, x, y):
+    def _paste(
+        image,
+        patch,
+        alpha,
+        x,
+        y,
+    ):
         result = image.copy()
 
         h, w = patch.shape[:2]
@@ -533,6 +849,8 @@ class ObjectCopyPaste(AbstractAlgorithm):
             else alpha
         )
 
+        # Альфа-смешивание.
+
         blended = (
             source * weights
             + region * (1 - weights)
@@ -542,7 +860,9 @@ class ObjectCopyPaste(AbstractAlgorithm):
             y:y + h,
             x:x + w,
         ] = np.clip(
-            np.rint(blended), 0, 255
+            np.rint(blended),
+            0,
+            255,
         ).astype(np.uint8)
 
         return result
@@ -583,6 +903,8 @@ class ObjectCopyPaste(AbstractAlgorithm):
                 "height": local_bbox["height"],
             }
 
+            # Проверка IoU со всеми объектами.
+
             if all(
                 self._iou(candidate, box)
                 < self.get_param("max_iou", 0.3)
@@ -592,44 +914,62 @@ class ObjectCopyPaste(AbstractAlgorithm):
 
         return None
 
-    def apply(self, ir: DataElement, rgb: DataElement):
+    def apply(
+        self,
+        ir: DataElement,
+        rgb: DataElement,
+    ):
         """Выполняет парный Copy-Paste."""
 
         ObjectScaleNormalization._validate_image(
             ir.image
         )
+
         ObjectScaleNormalization._validate_image(
             rgb.image
         )
 
         if ir.image.ndim != 2:
-            raise ValueError("IR должен быть двумерным")
+            raise ValueError(
+                "IR должен быть двумерным"
+            )
 
         if rgb.image.ndim != 3:
-            raise ValueError("RGB должен быть трёхканальным")
+            raise ValueError(
+                "RGB должен быть трёхканальным"
+            )
 
         if ir.image.shape[:2] != rgb.image.shape[:2]:
             raise ValueError(
                 "Размеры RGB и IR должны совпадать"
             )
 
+        # Копирование исходных изображений.
+
         result_ir = ir.image.copy()
         result_rgb = rgb.image.copy()
 
         ir_markup = [
-            item.copy() for item in ir.markup
+            item.copy()
+            for item in ir.markup
         ]
+
         rgb_markup = [
-            item.copy() for item in rgb.markup
+            item.copy()
+            for item in rgb.markup
         ]
 
         def make_result():
             return (
                 DataElement(
-                    result_ir, ir_markup, ir.is_ir
+                    result_ir,
+                    ir_markup,
+                    ir.is_ir,
                 ),
                 DataElement(
-                    result_rgb, rgb_markup, rgb.is_ir
+                    result_rgb,
+                    rgb_markup,
+                    rgb.is_ir,
                 ),
             )
 
@@ -638,18 +978,22 @@ class ObjectCopyPaste(AbstractAlgorithm):
 
         height, width = rgb.image.shape[:2]
 
-        # Сопоставляем объекты по track_id/class_id.
+        # Сопоставление объектов RGB и IR
+        # по track_id и class_id.
+
         ir_lookup = {
             (
                 item.get("track_id"),
                 item.get("class_id"),
             ): item
+
             for item in ir.markup
         }
 
         sources = []
 
         for rgb_item in rgb.markup:
+
             key = (
                 rgb_item.get("track_id"),
                 rgb_item.get("class_id"),
@@ -657,13 +1001,20 @@ class ObjectCopyPaste(AbstractAlgorithm):
 
             if key in ir_lookup:
                 sources.append(
-                    (rgb_item, ir_lookup[key])
+                    (
+                        rgb_item,
+                        ir_lookup[key],
+                    )
                 )
 
         if not sources:
             return make_result()
 
-        rng = np.random.default_rng(self._seed)
+        # Воспроизводимость через seed.
+
+        rng = np.random.default_rng(
+            self._seed
+        )
 
         existing = [
             item.copy()
@@ -674,13 +1025,27 @@ class ObjectCopyPaste(AbstractAlgorithm):
 
         inserted = 0
 
-        for index in rng.permutation(len(sources)):
+        # Возможность повторного копирования
+        # одного исходного объекта.
+
+        source_indices = np.tile(
+            rng.permutation(len(sources)),
+            self.get_param("max_objects", 1),
+        )
+
+        for index in source_indices:
+
             if inserted >= self.get_param(
-                "max_objects", 1
+                "max_objects",
+                1,
             ):
                 break
 
-            rgb_source, ir_source = sources[int(index)]
+            rgb_source, ir_source = sources[
+                int(index)
+            ]
+
+            # Подготовка объекта.
 
             prepared = self._prepare_pair(
                 ir.image,
@@ -692,11 +1057,18 @@ class ObjectCopyPaste(AbstractAlgorithm):
             if prepared is None:
                 continue
 
-            ir_patch, rgb_patch, mask, alpha = prepared
+            (
+                ir_patch,
+                rgb_patch,
+                mask,
+                alpha,
+            ) = prepared
 
             local_bbox = self._mask_bbox(mask)
 
             patch_h, patch_w = mask.shape
+
+            # Поиск допустимого положения.
 
             position = self._find_position(
                 rng,
@@ -713,6 +1085,8 @@ class ObjectCopyPaste(AbstractAlgorithm):
 
             x, y, new_bbox = position
 
+            # Вставка в RGB.
+
             result_rgb = self._paste(
                 result_rgb,
                 rgb_patch,
@@ -720,6 +1094,8 @@ class ObjectCopyPaste(AbstractAlgorithm):
                 x,
                 y,
             )
+
+            # Вставка в IR.
 
             result_ir = self._paste(
                 result_ir,
@@ -729,7 +1105,19 @@ class ObjectCopyPaste(AbstractAlgorithm):
                 y,
             )
 
+            # Формирование уникального track_id
+            # в пределах текущей пары кадров.
+
+            while any(
+                str(item.get("track_id"))
+                == f"copy_{next_id}"
+                for item in rgb_markup + ir_markup
+            ):
+                next_id += 1
+
             new_track_id = f"copy_{next_id}"
+
+            # Формирование новой разметки.
 
             for source, target in (
                 (rgb_source, rgb_markup),
@@ -740,17 +1128,28 @@ class ObjectCopyPaste(AbstractAlgorithm):
                 item.update({
                     "id": next_id,
                     "track_id": new_track_id,
+
                     "x": new_bbox["x"],
                     "y": new_bbox["y"],
+
                     "width": new_bbox["width"],
                     "height": new_bbox["height"],
+
                     "iscrowd": 0,
+
                     "is_occlured": False,
                     "is_truncated": False,
-                    "pair_id": source.get("image_n"),
+
+                    "pair_id": rgb_source.get(
+                        "pair_id",
+                        rgb_source.get("image_n"),
+                    ),
                 })
 
                 target.append(item)
+
+            # Учитываем новый объект при
+            # последующих проверках IoU.
 
             existing.append(new_bbox)
 
@@ -762,7 +1161,7 @@ class ObjectCopyPaste(AbstractAlgorithm):
     def describe(self):
         return (
             "Copy-Paste RGB/IR с независимыми bbox, "
-            "GrabCut-маской, масштабированием 0.7..1.3, "
+            "маской NumPy, масштабированием 0.7..1.3, "
             "поворотом ±20°, альфа-смешиванием "
             "4..12 px и IoU < 0.3."
         )

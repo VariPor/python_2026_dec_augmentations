@@ -1,0 +1,102 @@
+{
+  "info": {
+    "description": "CAMEL RGB/IR augmentations"
+  },
+  "images": [
+    {
+      "id": 1,
+      "file_name": "IR/000001.jpg",
+      "width": 336,
+      "height": 256,
+      "pair_id": 1,
+      "modality": "ir"
+    },
+    {
+      "id": 2,
+      "file_name": "Visual/000001.jpg",
+      "width": 336,
+      "height": 256,
+      "pair_id": 1,
+      "modality": "rgb"
+    }
+  ],
+  "annotations": [
+    {
+      "id": 1,
+      "image_id": 1,
+      "category_id": 1,
+      "bbox": [
+        106.76,
+        61.825,
+        72.437,
+        183.56
+      ],
+      "area": 13296.53572,
+      "iscrowd": 0,
+      "pair_id": 1,
+      "track_id": 1,
+      "occluded": null,
+      "truncated": null
+    },
+    {
+      "id": 2,
+      "image_id": 1,
+      "category_id": 1,
+      "bbox": [
+        29.0,
+        73.0,
+        69.0,
+        167.0
+      ],
+      "area": 11523.0,
+      "iscrowd": 0,
+      "pair_id": 1,
+      "track_id": "copy_1",
+      "occluded": false,
+      "truncated": false,
+      "source_object_id": 1
+    },
+    {
+      "id": 3,
+      "image_id": 2,
+      "category_id": 1,
+      "bbox": [
+        106.76,
+        69.233,
+        75.73,
+        185.21
+      ],
+      "area": 14025.953300000001,
+      "iscrowd": 0,
+      "pair_id": 1,
+      "track_id": 1,
+      "occluded": null,
+      "truncated": null
+    },
+    {
+      "id": 4,
+      "image_id": 2,
+      "category_id": 1,
+      "bbox": [
+        29.0,
+        73.0,
+        69.0,
+        167.0
+      ],
+      "area": 11523.0,
+      "iscrowd": 0,
+      "pair_id": 1,
+      "track_id": "copy_1",
+      "occluded": false,
+      "truncated": false,
+      "source_object_id": 1
+    }
+  ],
+  "categories": [
+    {
+      "id": 1,
+      "name": "class_1",
+      "supercategory": "object"
+    }
+  ]
+}
