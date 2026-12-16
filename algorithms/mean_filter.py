@@ -1,6 +1,5 @@
 from algorithms.abstract_algorithm import AbstractAlgorithm, DataElement
 import numpy as np
-import cv2  # Для реализации свертки (или можно использовать scipy.ndimage)
 
 
 class MeanFilter(AbstractAlgorithm):
