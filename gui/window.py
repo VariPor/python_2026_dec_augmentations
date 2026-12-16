@@ -7,7 +7,14 @@ from PIL import Image, ImageTk, ImageDraw
 from gui.scale_normalization_demo import ScaleNormalizationDemo
 from gui.copy_paste_settings import CopyPasteSettings
 from algorithms import (
-    GaussianFilter, GaussianNoise, RayleighNoise, ExponentialNoise, MeanFilter, MedianFilter, HistogramEqualizationY, StatisticalColorCorrection,
+    GaussianFilter,
+    GaussianNoise,
+    RayleighNoise,
+    ExponentialNoise,
+    MeanFilter,
+    MedianFilter,
+    HistogramEqualizationY,
+    StatisticalColorCorrection,
     YIQAugmentation,
     RGBGrayBinary,
     ColorRestoration,
@@ -39,151 +46,139 @@ class ImageApp:
         self._setup_gui()
 
         self.algorithms = [
-                    GaussianFilter("Фильтр Гаусса"),
-
-                    YIQAugmentation(
-                        name="Аугментация YIQ",
-                        k_y=1.1,
-                        k_i=1.2,
-                        k_q=0.8,
-                        saturation_threshold=0.12,
-                    ),
-
-                    RGBGrayBinary(
-                        name="RGB → Gray",
-                        mode="gray",
-                    ),
-
-                    RGBGrayBinary(
-                        name="RGB → Binary",
-                        mode="binary",
-                        threshold=128,
-                    ),
-
-                    RGBGrayBinary(
-                        name="RGB → Contours",
-                        mode="contours",
-                        threshold=20,
-                    ),
-
-                    ColorRestoration(
-                        reference_image=np.zeros(
-                            (3, 3, 3),
-                            dtype=np.uint8,
-                        ),
-                        name="Восстановление цветности",
-                        neighborhood_size=9,
-                        smoothing_sigma=1.5,
-                    ),
-
-                    SobelPrewittUnsharp(
-                    name="Sobel — повышение резкости",
-                    mode="sobel",
-                    k=0.4,
-                    ),
-
-                    SobelPrewittUnsharp(
-                        name="Prewitt — повышение резкости",
-                        mode="prewitt",
-                        k=0.4,
-                    ),
-
-                    SobelPrewittUnsharp(
-                        name="Unsharp Masking",
-                        mode="unsharp",
-                        k=0.4,
-                        sigma=1.0,
-                    ),
-
-                    
-                    PatchMixing(
-                        donor_image=np.zeros((3, 3, 3), dtype=np.uint8),
-                        name="Patch Mixing — Random",
-                        mode="random",
-                        patch_size=64,
-                        alpha=0.8,
-                        feather=8,
-                        num_patches=20,
-                        protect_objects=True,
-                    ),
-                    PatchMixing(
-                        donor_image=np.zeros((3, 3, 3), dtype=np.uint8),
-                        name="Patch Mixing — Checkerboard",
-                        mode="checkerboard",
-                        patch_size=64,
-                        alpha=0.8,
-                        feather=8,
-                        protect_objects=True,
-                    ),
-
-
-                    GeometricTransformations(
-                        name="Geometry — Horizontal Flip",
-                        mode="horizontal_flip",
-                        min_bbox_size=4,
-                    ),
-
-                    GeometricTransformations(
-                        name="Geometry — Vertical Flip",
-                        mode="vertical_flip",
-                        min_bbox_size=4,
-                    ),
-
-                    GeometricTransformations(
-                        name="Geometry — Rotate",
-                        mode="rotate",
-                        angle=15.0,
-                        min_bbox_size=4,
-                    ),
-
-                    GeometricTransformations(
-                        name="Geometry — Translate",
-                        mode="translate",
-                        dx=15,
-                        dy=10,
-                        min_bbox_size=4,
-                    ),
-
-                    GeometricTransformations(
-                        name="Geometry — Scale",
-                        mode="scale",
-                        scale_factor=0.9,
-                        min_bbox_size=4,
-                    ),
-
-                    GeometricTransformations(
-                        name="Geometry — Shear",
-                        mode="shear",
-                        shear_factor=0.15,
-                        min_bbox_size=4,
-                    ),
-
-                    GeometricTransformations(
-                        name="Geometry — Crop",
-                        mode="crop",
-                        crop_fraction=0.9,
-                        min_bbox_size=4,
-                    ),
-                    ObjectCopyPaste(
-                            name="Object Copy-Paste — №16",
-                            seed=42,
-                            scale_factor=1.0,
-                            angle=0.0,
-                            feather=8,
-                            max_objects=1,
-                            max_iou=0.3,
-                            max_attempts=100,
-                            use_mask=False,
-                            mask_mode="grabcut",
-                        ),
-
+            GaussianFilter("Фильтр Гаусса"),
+            GaussianNoise("Шум Гаусса"),
+            RayleighNoise("Шум Рэлея"),
+            ExponentialNoise("Экспоненциальнй шум"),
+            MeanFilter("Усредняющий фильтр"),
+            MedianFilter("Медианный фильтр"),
+            HistogramEqualizationY("Эквализация гистограммы"),
+            StatisticalColorCorrection("Статистическая цветокоррекция"),
+            YIQAugmentation(
+                name="Аугментация YIQ",
+                k_y=1.1,
+                k_i=1.2,
+                k_q=0.8,
+                saturation_threshold=0.12,
+            ),
+            RGBGrayBinary(
+                name="RGB → Gray",
+                mode="gray",
+            ),
+            RGBGrayBinary(
+                name="RGB → Binary",
+                mode="binary",
+                threshold=128,
+            ),
+            RGBGrayBinary(
+                name="RGB → Contours",
+                mode="contours",
+                threshold=20,
+            ),
+            ColorRestoration(
+                reference_image=np.zeros(
+                    (3, 3, 3),
+                    dtype=np.uint8,
+                ),
+                name="Восстановление цветности",
+                neighborhood_size=9,
+                smoothing_sigma=1.5,
+            ),
+            SobelPrewittUnsharp(
+                name="Sobel — повышение резкости",
+                mode="sobel",
+                k=0.4,
+            ),
+            SobelPrewittUnsharp(
+                name="Prewitt — повышение резкости",
+                mode="prewitt",
+                k=0.4,
+            ),
+            SobelPrewittUnsharp(
+                name="Unsharp Masking",
+                mode="unsharp",
+                k=0.4,
+                sigma=1.0,
+            ),
+            PatchMixing(
+                donor_image=np.zeros((3, 3, 3), dtype=np.uint8),
+                name="Patch Mixing — Random",
+                mode="random",
+                patch_size=64,
+                alpha=0.8,
+                feather=8,
+                num_patches=20,
+                protect_objects=True,
+            ),
+            PatchMixing(
+                donor_image=np.zeros((3, 3, 3), dtype=np.uint8),
+                name="Patch Mixing — Checkerboard",
+                mode="checkerboard",
+                patch_size=64,
+                alpha=0.8,
+                feather=8,
+                protect_objects=True,
+            ),
+            GeometricTransformations(
+                name="Geometry — Horizontal Flip",
+                mode="horizontal_flip",
+                min_bbox_size=4,
+            ),
+            GeometricTransformations(
+                name="Geometry — Vertical Flip",
+                mode="vertical_flip",
+                min_bbox_size=4,
+            ),
+            GeometricTransformations(
+                name="Geometry — Rotate",
+                mode="rotate",
+                angle=15.0,
+                min_bbox_size=4,
+            ),
+            GeometricTransformations(
+                name="Geometry — Translate",
+                mode="translate",
+                dx=15,
+                dy=10,
+                min_bbox_size=4,
+            ),
+            GeometricTransformations(
+                name="Geometry — Scale",
+                mode="scale",
+                scale_factor=0.9,
+                min_bbox_size=4,
+            ),
+            GeometricTransformations(
+                name="Geometry — Shear",
+                mode="shear",
+                shear_factor=0.15,
+                min_bbox_size=4,
+            ),
+            GeometricTransformations(
+                name="Geometry — Crop",
+                mode="crop",
+                crop_fraction=0.9,
+                min_bbox_size=4,
+            ),
+            ObjectCopyPaste(
+                name="Object Copy-Paste — №16",
+                seed=42,
+                scale_factor=1.0,
+                angle=0.0,
+                feather=8,
+                max_objects=1,
+                max_iou=0.3,
+                max_attempts=100,
+                use_mask=False,
+                mask_mode="grabcut",
+            ),
         ]
         for alg in self.algorithms:
             self.listbox.insert("end", alg.name)
 
     def _setup_gui(self):
         self.root.title("Аугментация изображений")
-        self.root.geometry("650x800")
+        self.root.geometry("650x860")
 
         self.btn_folder = tk.Button(
             self.root, text="Выбрать папку датасета", command=self.choose_dataset
@@ -239,12 +234,14 @@ class ImageApp:
         )
         self.listbox.pack(side="left", fill="both", expand=True)
         self.scrollbar.config(command=self.listbox.yview)
-        
+
         self.listbox.bind("<Motion>", self._on_listbox_motion)
         self.listbox.bind("<Leave>", self._hide_tooltip)
         self._tooltip = None
 
-        settings = ttk.LabelFrame(self.root, text="Дополнительные настройки алгоритмов", padding=8)
+        settings = ttk.LabelFrame(
+            self.root, text="Дополнительные настройки алгоритмов", padding=8
+        )
         settings.pack(fill="x", padx=20, pady=5)
         for column in (0, 1):
             settings.columnconfigure(column, weight=1, uniform="settings")
@@ -252,22 +249,41 @@ class ImageApp:
         self.reference_path_var = tk.StringVar(value="Эталон не выбран")
         self.patch_donor_var = tk.StringVar(value="Донор не выбран")
 
-        self.btn_reference = tk.Button(settings, text="№11 — Выбрать цветной эталон",
-                                       command=self.choose_reference_image)
-        self.btn_patch_donor = tk.Button(settings, text="№13 — Выбрать RGB-донор",
-                                         command=self.choose_patch_donor)
-        self.btn_scale_demo = ttk.Button(settings, text="№15 — Демонстрация масштаба",
-                                         command=self.open_scale_normalization_demo)
-        self.btn_copy_paste_settings = ttk.Button(settings, text="№16 — Настройки Copy-Paste",
-                                                  command=self.open_copy_paste_settings)
-        for i, button in enumerate((self.btn_reference, self.btn_patch_donor,
-                                    self.btn_scale_demo, self.btn_copy_paste_settings)):
+        self.btn_reference = tk.Button(
+            settings,
+            text="№11 — Выбрать цветной эталон",
+            command=self.choose_reference_image,
+        )
+        self.btn_patch_donor = tk.Button(
+            settings, text="№13 — Выбрать RGB-донор", command=self.choose_patch_donor
+        )
+        self.btn_scale_demo = ttk.Button(
+            settings,
+            text="№15 — Демонстрация масштаба",
+            command=self.open_scale_normalization_demo,
+        )
+        self.btn_copy_paste_settings = ttk.Button(
+            settings,
+            text="№16 — Настройки Copy-Paste",
+            command=self.open_copy_paste_settings,
+        )
+        for i, button in enumerate(
+            (
+                self.btn_reference,
+                self.btn_patch_donor,
+                self.btn_scale_demo,
+                self.btn_copy_paste_settings,
+            )
+        ):
             button.grid(row=i // 2, column=i % 2, sticky="ew", padx=3, pady=3)
 
         for i, variable in enumerate((self.reference_path_var, self.patch_donor_var)):
-            tk.Entry(settings, textvariable=variable, state="readonly",
-                     readonlybackground="#f0f0f0").grid(row=2+i, column=0,
-                     columnspan=2, sticky="ew", padx=3, pady=2)
+            tk.Entry(
+                settings,
+                textvariable=variable,
+                state="readonly",
+                readonlybackground="#f0f0f0",
+            ).grid(row=2 + i, column=0, columnspan=2, sticky="ew", padx=3, pady=2)
 
         row = tk.Frame(self.root)
         row.pack(fill="x", padx=20, pady=(10, 5))
@@ -284,7 +300,7 @@ class ImageApp:
             self.root, text="Обработать весь датасет", command=self.process_dataset
         )
         self.btn_all.pack(pady=(10, 5), fill="x", padx=20)
-        
+
         self.progress = ttk.Progressbar(
             self.root, orient="horizontal", mode="determinate", maximum=100
         )
@@ -299,30 +315,20 @@ class ImageApp:
         """Демонстрация алгоритма №15 для выбранного кадра."""
 
         if not self.dataset_path:
-            messagebox.showerror(
-                "Ошибка",
-                "Сначала выберите папку датасета."
-            )
+            messagebox.showerror("Ошибка", "Сначала выберите папку датасета.")
             return
 
         try:
             n = int(self.number_var.get().strip())
         except ValueError:
-            messagebox.showerror(
-                "Ошибка",
-                "Введите корректный номер изображения."
-            )
+            messagebox.showerror("Ошибка", "Введите корректный номер изображения.")
             return
 
-        n_pairs = min(
-            len(self.ir_files),
-            len(self.visual_files)
-        )
+        n_pairs = min(len(self.ir_files), len(self.visual_files))
 
         if not 1 <= n <= n_pairs:
             messagebox.showerror(
-                "Ошибка",
-                f"Номер изображения должен быть от 1 до {n_pairs}."
+                "Ошибка", f"Номер изображения должен быть от 1 до {n_pairs}."
             )
             return
 
@@ -354,29 +360,14 @@ class ImageApp:
                 if line.strip() and int(line.split()[0]) == n
             ]
 
-            ir_element = DataElement(
-                image=ir_image,
-                markup=ir_markup,
-                is_ir=True
-            )
+            ir_element = DataElement(image=ir_image, markup=ir_markup, is_ir=True)
 
-            rgb_element = DataElement(
-                image=rgb_image,
-                markup=rgb_markup,
-                is_ir=False
-            )
+            rgb_element = DataElement(image=rgb_image, markup=rgb_markup, is_ir=False)
 
-            ScaleNormalizationDemo(
-                self.root,
-                ir_element,
-                rgb_element
-            )
+            ScaleNormalizationDemo(self.root, ir_element, rgb_element)
 
         except Exception as error:
-            messagebox.showerror(
-                "Ошибка демонстрации №15",
-                str(error)
-            )
+            messagebox.showerror("Ошибка демонстрации №15", str(error))
 
     def open_copy_paste_settings(self):
         """
@@ -385,45 +376,25 @@ class ImageApp:
 
         # Находим алгоритм №16 в общем списке.
         algorithm = next(
-            (
-                alg
-                for alg in self.algorithms
-                if isinstance(alg, ObjectCopyPaste)
-            ),
-            None
+            (alg for alg in self.algorithms if isinstance(alg, ObjectCopyPaste)), None
         )
 
         if algorithm is None:
-            messagebox.showerror(
-                "Ошибка",
-                "Алгоритм №16 не найден."
-            )
+            messagebox.showerror("Ошибка", "Алгоритм №16 не найден.")
             return
 
         # Получаем текущие параметры алгоритма.
         initial = {
-            "scale_factor": algorithm.get_param(
-                "scale_factor", 1.0
-            ),
-            "angle": algorithm.get_param(
-                "angle", 0.0
-            ),
-            "feather": algorithm.get_param(
-                "feather", 8
-            ),
-            "max_objects": algorithm.get_param(
-                "max_objects", 1
-            ),
-            "mask_mode": algorithm.get_param(
-                "mask_mode", "grabcut"
-            ),
+            "scale_factor": algorithm.get_param("scale_factor", 1.0),
+            "angle": algorithm.get_param("angle", 0.0),
+            "feather": algorithm.get_param("feather", 8),
+            "max_objects": algorithm.get_param("max_objects", 1),
+            "mask_mode": algorithm.get_param("mask_mode", "grabcut"),
         }
 
         # Открываем отдельное окно настройки.
         CopyPasteSettings(
-            self.root,
-            on_apply=self.apply_copy_paste_settings,
-            initial=initial
+            self.root, on_apply=self.apply_copy_paste_settings, initial=initial
         )
 
     def apply_copy_paste_settings(self, settings):
@@ -433,9 +404,7 @@ class ImageApp:
         """
 
         for index, algorithm in enumerate(self.algorithms):
-
             if isinstance(algorithm, ObjectCopyPaste):
-
                 # Создаём новый экземпляр алгоритма
                 # с обновлёнными параметрами.
                 self.algorithms[index] = ObjectCopyPaste(
@@ -453,47 +422,39 @@ class ImageApp:
 
                 # Показываем сообщение в основном GUI.
                 self.status.config(
-                    text=(
-                        "Параметры алгоритма №16 "
-                        "успешно обновлены."
-                    ),
-                    fg="green"
+                    text=("Параметры алгоритма №16 успешно обновлены."), fg="green"
                 )
 
                 return
 
     def _prepare_patch_mixing(self, algorithms):
-            for algorithm in algorithms:
-                if isinstance(algorithm, PatchMixing):
-                    if self.patch_donor_image is None:
-                        messagebox.showerror(
-                            "Не выбран донор",
-                            "Для Patch Mixing сначала "
-                            "выберите RGB-изображение-донор.",
-                        )
-                        return False
-
-                    algorithm.donor_image = (
-                        self.patch_donor_image.copy()
+        for algorithm in algorithms:
+            if isinstance(algorithm, PatchMixing):
+                if self.patch_donor_image is None:
+                    messagebox.showerror(
+                        "Не выбран донор",
+                        "Для Patch Mixing сначала выберите RGB-изображение-донор.",
                     )
+                    return False
 
-            return True     
+                algorithm.donor_image = self.patch_donor_image.copy()
+
+        return True
+
     def _prepare_color_restoration(self, algorithms):
-                for algorithm in algorithms:
-                    if isinstance(algorithm, ColorRestoration):
-                        if self.reference_image is None:
-                            messagebox.showerror(
-                                "Не выбран эталон",
-                                "Для восстановления цветности "
-                                "сначала выберите эталонное RGB-изображение.",
-                            )
-                            return False
+        for algorithm in algorithms:
+            if isinstance(algorithm, ColorRestoration):
+                if self.reference_image is None:
+                    messagebox.showerror(
+                        "Не выбран эталон",
+                        "Для восстановления цветности "
+                        "сначала выберите эталонное RGB-изображение.",
+                    )
+                    return False
 
-                        algorithm.reference_image = (
-                            self.reference_image.copy()
-                        )
+                algorithm.reference_image = self.reference_image.copy()
 
-                return True
+        return True
 
     def choose_dataset(self):
         path = filedialog.askdirectory(title="Выберите папку датасета")
@@ -550,6 +511,7 @@ class ImageApp:
                 text=f"Доступно пар: {n_pairs}. Введите номер от 1 до {n_pairs}.",
                 fg="gray",
             )
+
     def choose_reference_image(self):
         path = filedialog.askopenfilename(
             title="Выберите эталонное RGB-изображение",
@@ -629,9 +591,7 @@ class ImageApp:
 
             self.patch_donor_image = donor
             self.patch_donor_path = path
-            self.patch_donor_var.set(
-                f"Донор: {path}"
-            )
+            self.patch_donor_var.set(f"Донор: {path}")
 
             self.status.config(
                 text="Изображение-донор загружено",
@@ -726,16 +686,12 @@ class ImageApp:
                 f"Не удалось открыть изображение:\n{e}",
             )
             return None
-                # Сохраняем исходную разметку для предпросмотра.
-        ir_markup_before = [
-            item.copy() for item in ir_element.markup
-        ]
+            # Сохраняем исходную разметку для предпросмотра.
+        ir_markup_before = [item.copy() for item in ir_element.markup]
 
-        rgb_markup_before = [
-            item.copy() for item in vis_element.markup
-        ]
+        rgb_markup_before = [item.copy() for item in vis_element.markup]
         # 9. Применяем выбранные алгоритмы
-       
+
         try:
             ir_element, vis_element = self._process_image(
                 ir_element,
@@ -744,24 +700,15 @@ class ImageApp:
             )
 
             # Проверка алгоритма №13
-            if any(
-                isinstance(a, PatchMixing)
-                for a in algorithms
-            ):
+            if any(isinstance(a, PatchMixing) for a in algorithms):
                 before = np.array(vis_orig)
                 after = vis_element.image
 
-                changed_pixels = np.count_nonzero(
-                    np.any(before != after, axis=2)
-                )
+                changed_pixels = np.count_nonzero(np.any(before != after, axis=2))
 
-                total_pixels = (
-                    before.shape[0] * before.shape[1]
-                )
+                total_pixels = before.shape[0] * before.shape[1]
 
-                percentage = (
-                    100 * changed_pixels / total_pixels
-                )
+                percentage = 100 * changed_pixels / total_pixels
 
                 print(
                     f"Patch Mixing: изменено "
@@ -775,7 +722,6 @@ class ImageApp:
                 str(e),
             )
             return None
-
 
         # 10. Сохраняем результаты и разметку
         try:
@@ -803,7 +749,6 @@ class ImageApp:
             )
             return None
 
-        
         # 11. Показываем результат
         if show_preview:
             self._show_preview(
@@ -823,10 +768,8 @@ class ImageApp:
                 rgb_markup_after=vis_element.markup,
             )
 
-
         # 12. Возвращаем пути к исходным изображениям
         return ir_path, vis_path
-
 
     def process_by_number(self):
         if not self._validate_ready():
@@ -859,7 +802,7 @@ class ImageApp:
 
         processed_count = 0
         errors = []
-        
+
         self.progress["value"] = 0
         self.progress["maximum"] = n_pairs
         self.root.update_idletasks()
@@ -872,7 +815,7 @@ class ImageApp:
                 continue
 
             processed_count += 1
-            
+
             self.progress["value"] = i + 1
             self.status.config(
                 text=f"Обработка: {i + 1}/{n_pairs}",
@@ -982,9 +925,7 @@ class ImageApp:
         if isinstance(alg, ColorRestoration):
             # Демонстрационный режим:
             # преобразуем RGB в Gray перед восстановлением.
-            gray = ColorRestoration._to_gray(
-                element_rgb.image
-            )
+            gray = ColorRestoration._to_gray(element_rgb.image)
 
             gray_rgb = np.repeat(
                 gray[:, :, np.newaxis],
@@ -994,10 +935,7 @@ class ImageApp:
 
             element_rgb = DataElement(
                 image=gray_rgb,
-                markup=[
-                    item.copy()
-                    for item in element_rgb.markup
-                ],
+                markup=[item.copy() for item in element_rgb.markup],
                 is_ir=False,
             )
 
@@ -1008,7 +946,6 @@ class ImageApp:
 
         return element_ir, element_rgb
 
-    
     def _draw_bounding_boxes(self, image, markup):
         """
         Рисует bounding box поверх копии изображения.
@@ -1045,13 +982,9 @@ class ImageApp:
             y2 = round(y + height)
 
             # Новые объекты имеют track_id вида copy_1.
-            is_copy = str(
-                item.get("track_id", "")
-            ).startswith("copy_")
+            is_copy = str(item.get("track_id", "")).startswith("copy_")
 
-            color = (
-                "#16a34a" if is_copy else "#2563eb"
-            )
+            color = "#16a34a" if is_copy else "#2563eb"
 
             draw.rectangle(
                 (x1, y1, x2, y2),
@@ -1059,9 +992,7 @@ class ImageApp:
                 width=3,
             )
 
-            label = (
-                "COPY" if is_copy else "ORIGINAL"
-            )
+            label = "COPY" if is_copy else "ORIGINAL"
 
             label_y = max(0, y1 - 17)
 
@@ -1073,7 +1004,6 @@ class ImageApp:
 
         return result
 
-    
     @staticmethod
     def _fit_image(image, max_w, max_h):
         """
@@ -1086,10 +1016,7 @@ class ImageApp:
 
         result = image.copy()
 
-        result.thumbnail(
-            (max_w, max_h),
-            Image.Resampling.LANCZOS
-        )
+        result.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
 
         return result
 
@@ -1166,9 +1093,7 @@ class ImageApp:
                 pady=(0, 4),
             )
 
-            photo = ImageTk.PhotoImage(
-                self._fit_image(img, max_w, max_h)
-            )
+            photo = ImageTk.PhotoImage(self._fit_image(img, max_w, max_h))
 
             photos.append(photo)
 
@@ -1209,7 +1134,6 @@ class ImageApp:
                 fg="gray",
             ).pack(pady=(0, 10))
 
-    
     def _on_listbox_motion(self, event):
         index = self.listbox.nearest(event.y)
         bbox = self.listbox.bbox(index)
@@ -1219,8 +1143,7 @@ class ImageApp:
 
         x, y, w, h = bbox
         # курсор должен быть реально над элементом списка
-        if not (0 <= event.x < self.listbox.winfo_width()
-                and y <= event.y <= y + h):
+        if not (0 <= event.x < self.listbox.winfo_width() and y <= event.y <= y + h):
             self._hide_tooltip()
             return
 
@@ -1272,4 +1195,3 @@ class ImageApp:
             except tk.TclError:
                 pass
             self._tooltip = None
-    

@@ -16,13 +16,25 @@ from .median_filter import MedianFilter
 from .histogram_equalization import HistogramEqualizationY
 from .statistical_correction import StatisticalColorCorrection
 
-__all__ = ["AbstractAlgorithm", "DataElement", "GaussianFilter", "GaussianNoise", "RayleighNoise", "ExponentialNoise", "MeanFilter", "MedianFilter", "HistogramEqualizationY", "StatisticalColorCorrection",     "AbstractAlgorithm",
+__all__ = [
+    "AbstractAlgorithm",
+    "DataElement",
+    "GaussianFilter",
+    "GaussianNoise",
+    "RayleighNoise",
+    "ExponentialNoise",
+    "MeanFilter",
+    "MedianFilter",
+    "HistogramEqualizationY",
+    "StatisticalColorCorrection",
+    "AbstractAlgorithm",
     "DataElement",
     "GaussianFilter",
     "YIQAugmentation",
     "RGBGrayBinary",
     "ColorRestoration",
-    "SobelPrewittUnsharp", 
+    "SobelPrewittUnsharp",
     "PatchMixing",
     "GeometricTransformations",
-     "ObjectCopyPaste",]
+    "ObjectCopyPaste",
+]
