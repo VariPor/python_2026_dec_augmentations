@@ -1,2 +1,21 @@
-.vscode/
+.venv/
 __pycache__/
+.pytest_cache/
+.vscode/
+*.pyc
+
+# CAMEL dataset
+/IR/
+/Visual/
+
+# Generated augmentation results
+/result/
+/results/
+/Seqn-IR.json
+/Seqn-Visual.json
+
+# Python cache and virtual environment
+__pycache__/
+.pytest_cache/
+.venv/
+*.pyc
