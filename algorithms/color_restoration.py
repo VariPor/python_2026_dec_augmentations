@@ -34,9 +34,8 @@ class ColorRestoration(AbstractAlgorithm):
             smoothing_sigma=smoothing_sigma,
         )
 
-        self.reference_image = self._validate_image(
-            reference_image
-        ).copy()
+        self.reference_image = self._validate_image(reference_image).copy()
+        self._reference_cache = None
 
     @staticmethod
     def _validate_image(image):
@@ -274,13 +273,8 @@ class ColorRestoration(AbstractAlgorithm):
         Используется как предварительная оценка цвета.
         """
         reference = self.reference_image
-
         gray = self._to_gray(reference)
-        local = self._local_mean(
-            gray,
-            self.get_param("neighborhood_size", 9),
-        )
-
+        local = self._local_mean(gray, self.get_param("neighborhood_size", 9))
         chroma = self._rgb_to_chroma(reference)
 
         brightness = gray.ravel().astype(np.int32)
@@ -334,174 +328,98 @@ class ColorRestoration(AbstractAlgorithm):
 
         return table
 
-    def _match_histograms(
-        self,
-        gray,
-        local,
-        histograms,
-        initial_chroma,
-    ):
-        """
-        Уточнение цвета по сходству локальных гистограмм.
-
-        Для каждого пикселя выбирается похожая область
-        эталона с учётом:
-        - разницы яркости;
-        - разницы средней яркости;
-        - расстояния между гистограммами;
-        - пространственной близости (при совпадении размеров).
-        """
-        reference = self.reference_image
-        ref_gray = self._to_gray(reference)
-
+    def _prepare_reference(self):
+        """Кэш характеристик эталона с проверкой его содержимого."""
+        reference = self._validate_image(self.reference_image)
         size = self.get_param("neighborhood_size", 9)
+        cache = self._reference_cache
+        if (cache is not None and cache["size"] == size
+                and np.array_equal(cache["image"], reference)):
+            return cache
 
-        ref_local = self._local_mean(ref_gray, size)
-        ref_hist = self._local_histograms(ref_gray, size)
-        ref_chroma = self._rgb_to_chroma(reference)
+        gray = self._to_gray(reference)
+        local = self._local_mean(gray, size)
+        hist = self._local_histograms(gray, size)
+        chroma = self._rgb_to_chroma(reference)
+        h, w = gray.shape
+        stride = max(1, int(np.ceil(np.sqrt(h * w / 4096))))
+        sy, sx = np.mgrid[0:h:stride, 0:w:stride]
+        sy, sx = sy.ravel(), sx.ravel()
+        sg = gray[sy, sx].astype(np.float64)
+        sl = local[sy, sx].astype(np.float64)
+        sh = hist[sy, sx].astype(np.float64)
+        sc = chroma[sy, sx]
+        groups = [np.flatnonzero(sg.astype(np.int32) // 16 == g)
+                  for g in range(16)]
+        candidates = [np.concatenate(groups[max(0, g-1):min(16, g+2)])
+                      for g in range(16)]
+        # Для каждой пары интервалов яркости и средней яркости
+        # заранее выбираем до 64 ближайших образцов.
+        shortlists = []
+        for g, indices in enumerate(candidates):
+            for k in range(16):
+                distance = (2 * (sg[indices] - (16 * g + 7.5)) ** 2
+                            + (sl[indices] - (16 * k + 7.5)) ** 2)
+                order = np.argsort(distance, kind="stable")[:64]
+                shortlists.append(indices[order])
+        cache = dict(image=reference.copy(), size=size, gray=gray,
+                     local=local, hist=hist, chroma=chroma,
+                     sy=sy, sx=sx, sg=sg, sl=sl, sh=sh, sc=sc,
+                     candidates=shortlists, table=self._build_color_table())
+        self._reference_cache = cache
+        return cache
 
-        height, width = gray.shape
-        ref_height, ref_width = ref_gray.shape
+    def _match_histograms(self, gray, local, histograms, initial_chroma):
+        """Приближённый поиск по прежней метрике среди 64 кандидатов."""
+        c = self._prepare_reference()
+        h, w = gray.shape
+        same_shape = gray.shape == c["gray"].shape
+        g = gray.ravel().astype(np.float64)
+        l = local.ravel().astype(np.float64)
+        hist = histograms.reshape(-1, histograms.shape[-1])
+        result = initial_chroma.copy().reshape(-1, 2)
+        group_ids = (gray.ravel().astype(np.int32) // 16 * 16
+                     + local.ravel().astype(np.int32) // 16)
+        if same_shape:
+            rg = c["gray"].ravel().astype(np.float64)
+            rl = c["local"].ravel().astype(np.float64)
+            rh = c["hist"].reshape(-1, hist.shape[1])
+            rc = c["chroma"].reshape(-1, 2)
 
-        # Ограничиваем число эталонных образцов для
-        # приемлемого времени работы на больших изображениях.
-        total = ref_height * ref_width
-        stride = max(
-            1,
-            int(np.ceil(np.sqrt(total / 4096))),
-        )
+        for group_id, candidates in enumerate(c["candidates"]):
+            if candidates.size == 0:
+                continue
+            pixels = np.flatnonzero(group_ids == group_id)
+            sg = c["sg"][candidates]
+            sl = c["sl"][candidates]
+            sh = c["sh"][candidates]
+            sc = c["sc"][candidates]
+            sx = c["sx"][candidates]
+            sy = c["sy"][candidates]
 
-        sample_y, sample_x = np.mgrid[
-            0:ref_height:stride,
-            0:ref_width:stride,
-        ]
-
-        sample_y = sample_y.ravel()
-        sample_x = sample_x.ravel()
-
-        sample_gray = ref_gray[
-            sample_y, sample_x
-        ].astype(np.float64)
-
-        sample_local = ref_local[
-            sample_y, sample_x
-        ].astype(np.float64)
-
-        sample_hist = ref_hist[
-            sample_y, sample_x
-        ].astype(np.float64)
-
-        sample_chroma = ref_chroma[
-            sample_y, sample_x
-        ]
-
-        result = initial_chroma.copy()
-
-        same_shape = (
-            height == ref_height
-            and width == ref_width
-        )
-
-        # Группируем эталонные пиксели по яркости.
-        brightness_groups = []
-
-        for group_id in range(16):
-            indices = np.flatnonzero(
-                sample_gray.astype(np.int32) // 16
-                == group_id
-            )
-            brightness_groups.append(indices)
-
-        for y in range(height):
-            for x in range(width):
-                pixel_gray = float(gray[y, x])
-                pixel_local = float(local[y, x])
-
-                group_id = min(
-                    int(pixel_gray) // 16,
-                    15,
-                )
-
-                # Ищем в соседних интервалах яркости.
-                groups = range(
-                    max(0, group_id - 1),
-                    min(16, group_id + 2),
-                )
-
-                candidates = np.concatenate([
-                    brightness_groups[g]
-                    for g in groups
-                ])
-
-                if candidates.size == 0:
-                    continue
-
-                brightness_distance = (
-                    sample_gray[candidates] - pixel_gray
-                ) / 255.0
-
-                local_distance = (
-                    sample_local[candidates] - pixel_local
-                ) / 255.0
-
-                histogram_distance = np.sum(
-                    np.abs(
-                        sample_hist[candidates]
-                        - histograms[y, x]
-                    ),
-                    axis=1,
-                ) / 2.0
-
-                score = (
-                    2.0 * brightness_distance ** 2
-                    + local_distance ** 2
-                    + 3.0 * histogram_distance ** 2
-                )
-
+            for start in range(0, pixels.size, 1024):
+                ids = pixels[start:start + 1024]
+                bd = (sg[None, :] - g[ids, None]) / 255.0
+                ld = (sl[None, :] - l[ids, None]) / 255.0
+                hd = np.sum(np.abs(sh[None, :, :] - hist[ids, None, :]), axis=2) / 2.0
+                score = 2.0 * bd ** 2 + ld ** 2 + 3.0 * hd ** 2
                 if same_shape:
-                    spatial_distance = (
-                        ((sample_x[candidates] - x)
-                         / max(1, width)) ** 2
-                        + ((sample_y[candidates] - y)
-                           / max(1, height)) ** 2
-                    )
+                    y, x = np.divmod(ids, w)
+                    spatial = (((sx[None, :] - x[:, None]) / max(1, w)) ** 2
+                               + ((sy[None, :] - y[:, None]) / max(1, h)) ** 2)
+                    score += 2.0 * spatial
 
-                    score += 2.0 * spatial_distance
+                best = np.argmin(score, axis=1)
+                result[ids] = sc[best]
+                if same_shape:
+                    direct_hd = np.sum(np.abs(rh[ids] - hist[ids]), axis=1) / 2.0
+                    direct = (2.0 * ((rg[ids] - g[ids]) / 255.0) ** 2
+                              + ((rl[ids] - l[ids]) / 255.0) ** 2
+                              + 3.0 * direct_hd ** 2)
+                    use_direct = direct <= score[np.arange(ids.size), best]
+                    result[ids[use_direct]] = rc[ids[use_direct]]
 
-                    # Для совпадающих по размеру сцен
-                    # дополнительно проверяем точный
-                    # пиксель эталона в той же позиции.
-                    direct_hist_distance = np.sum(
-                        np.abs(
-                            ref_hist[y, x]
-                            - histograms[y, x]
-                        )
-                    ) / 2.0
-
-                    direct_score = (
-                        2.0 * (
-                            (float(ref_gray[y, x]) - pixel_gray)
-                            / 255.0
-                        ) ** 2
-                        + (
-                            (float(ref_local[y, x]) - pixel_local)
-                            / 255.0
-                        ) ** 2
-                        + 3.0 * direct_hist_distance ** 2
-                    )
-                else:
-                    direct_score = np.inf
-
-                best_index = np.argmin(score)
-
-                if direct_score <= score[best_index]:
-                    result[y, x] = ref_chroma[y, x]
-                else:
-                    result[y, x] = sample_chroma[
-                        candidates[best_index]
-                    ]
-
-        return result
+        return result.reshape(h, w, 2)
 
     def _apply_to_image(self, image):
         image = self._validate_image(image)
@@ -524,7 +442,7 @@ class ColorRestoration(AbstractAlgorithm):
             gray, size
         )
 
-        table = self._build_color_table()
+        table = self._prepare_reference()["table"]
 
         initial_chroma = table[
             gray,
@@ -577,6 +495,6 @@ class ColorRestoration(AbstractAlgorithm):
             "Восстановление цвета RGB по эталону: "
             "индексная таблица яркости, "
             "локальные гистограммы окрестности, "
-            "поиск похожих областей и "
+            "поиск похожих областей (до 64 кандидатов) и "
             "гауссово сглаживание на NumPy."
         )
